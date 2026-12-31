@@ -6,9 +6,9 @@ window.STORE_CONFIG = {
   shipping: 39,
   brand: "FreshCart",
   contact: {
-    email: "hello@freshcart.example",
-    phone: "+91 XXXXX XXXXX",
-    address: "Jaipur, Rajasthan, India (demo)",
+    email: "pawanpatelcollege@gmail.com",
+    phone: "+91 8696632951",
+    address: "Jaipur, Rajasthan, India ",
     hours: "Monday–Sunday, 9 AM–7 PM",
     isDemo: true
   }

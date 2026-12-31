@@ -1,7 +1,7 @@
 "use strict";
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const page=document.body.dataset.page, main=$("#main"), cfg=STORE_CONFIG;
-const contactConfig=cfg.contact||{email:"hello@freshcart.example",phone:"+91 XXXXX XXXXX",address:"Jaipur, Rajasthan (demo)",hours:"Monday–Sunday, 9 AM–7 PM",isDemo:true};
+const contactConfig=cfg.contact||{email:"pawanpatelcollege@gmail.com",phone:"+91 8696632951",address:"Jaipur, Rajasthan ",hours:"Monday–Sunday, 9 AM–7 PM",isDemo:true};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};

@@ -1,17 +1,34 @@
 [build]
   publish = "public"
   functions = "netlify/functions"
+
+# Security headers
 [[headers]]
   for = "/*"
   [headers.values]
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     X-Frame-Options = "DENY"
+
+# Image and static asset caching
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=3600"
+
+# Main backend API
 [[redirects]]
   from = "/api/store"
   to = "/.netlify/functions/store"
   status = 200
 
+# Fast catalog API
+[[redirects]]
+  from = "/api/catalog"
+  to = "/.netlify/functions/catalog"
+  status = 200
+
+# Website clean URLs
 [[redirects]]
   from = "/shop"
   to = "/shop.html"
@@ -47,6 +64,7 @@
   to = "/contact.html"
   status = 200
 
+# Admin dashboard
 [[redirects]]
   from = "/admin"
   to = "/admin.html"

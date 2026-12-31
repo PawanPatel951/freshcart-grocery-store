@@ -1,0 +1,31 @@
+const test=require("node:test"),assert=require("node:assert/strict"),vm=require("node:vm"),fs=require("node:fs"),crypto=require("node:crypto"),path=require("node:path");
+function mockSheet(name){
+ const cells=[];let maxRows=50,maxCols=26;
+ return {name,cells,getName:()=>name,getMaxRows:()=>maxRows,getMaxColumns:()=>maxCols,insertRowsAfter:(n,v)=>{maxRows+=v},insertColumnsAfter:(n,v)=>{maxCols+=v},setFrozenRows:()=>{},getLastRow:()=>{let last=0;cells.forEach((r,i)=>{if(r?.some(v=>v!==""&&v!==undefined))last=i+1});return last;},getRange(row,col,rows,cols){const r={getValues:()=>Array.from({length:rows},(_,i)=>Array.from({length:cols},(_,j)=>cells[row-1+i]?.[col-1+j]??"")),setValues(values){for(let i=0;i<rows;i++){const index=row-1+i;cells[index]??=[];for(let j=0;j<cols;j++)cells[index][col-1+j]=values[i][j];}return r},clearContent(){for(let i=0;i<rows;i++){const index=row-1+i;cells[index]??=[];for(let j=0;j<cols;j++)cells[index][col-1+j]="";}return r},setBackground:()=>r,setFontColor:()=>r,setFontWeight:()=>r};return r;}};
+}
+function environment(){
+ const sheets=new Map(),props=new Map([["BRIDGE_SECRET","test-secret-for-mock-only-long-enough"],["ADMIN_EMAIL","admin@example.com"]]),emails=[],triggers=[];
+ const sheetBook={getId:()=>"mock-id",getSheetByName:n=>sheets.get(n)||null,insertSheet:n=>{const s=mockSheet(n);sheets.set(n,s);return s}};
+ const lock={tryLock:()=>true,hasLock:()=>true,releaseLock:()=>{}};
+ const x={console,Logger:{log:()=>{}},SpreadsheetApp:{getActiveSpreadsheet:()=>sheetBook,openById:()=>sheetBook,flush:()=>{}},PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,String(v))})},LockService:{getScriptLock:()=>lock},MailApp:{getRemainingDailyQuota:()=>20,sendEmail:o=>emails.push(o)},ScriptApp:{getProjectTriggers:()=>triggers,newTrigger:n=>({timeBased:()=>({everyMinutes:()=>({create:()=>triggers.push({getHandlerFunction:()=>n})})})}),deleteTrigger:t=>triggers.splice(triggers.indexOf(t),1)},ContentService:{MimeType:{JSON:"json"},createTextOutput:s=>({value:s,setMimeType(){return this;}})},Utilities:{getUuid:()=>crypto.randomUUID(),formatDate:d=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(d),DigestAlgorithm:{SHA_256:"sha256"},Charset:{UTF_8:"utf8"},computeDigest:(a,v)=>[...crypto.createHash(a).update(v).digest()],computeHmacSha256Signature:(v,k)=>[...crypto.createHmac("sha256",k).update(v).digest()]}};
+ vm.createContext(x);vm.runInContext(fs.readFileSync(path.join(__dirname,"../google-apps-script/Code.gs"),"utf8"),x);
+ const run=s=>vm.runInContext(s,x);
+ const req=(action,payload={})=>{x.event={postData:{contents:JSON.stringify({action,payload,secret:props.get("BRIDGE_SECRET")})}};return JSON.parse(run("doPost(event).value"))};
+ run("setupStore();setupEmailNotifications()");
+ return {sheets,props,emails,triggers,run,req};
+}
+test("live bridge saves a real mocked Sheet row, email, address and stock, then queues both notifications once",()=>{
+ const {sheets,emails,run,req,triggers}=environment();const catalog=req("catalog");assert.equal(catalog.ok,true);assert.equal(catalog.data.storage,"google-sheets");assert.equal(catalog.data.backendVersion,3);
+ const payload={customer:{name:"Demo Customer",phone:"9876543210",email:"buyer@example.com",address:"123 Sample Road, Jaipur",pincode:"302001"},cart:{p01:2},coupon:"",date:catalog.data.deliveryDates[0],slot:"morning",requestId:"live-test-123456789"};
+ const r=req("order",payload);assert.equal(r.ok,true,r.error);assert.equal(r.data.storage,"google-sheets");assert.equal(r.data.status,"Confirmed");assert.equal(r.data.emailStatus,"Queued");
+ const orders=sheets.get("Orders");assert.equal(orders.getLastRow(),2);assert.equal(orders.cells[1][0],r.data.id);assert.equal(orders.cells[1][13],"buyer@example.com");assert.equal(orders.cells[1][14],payload.customer.address);assert.equal(JSON.parse(orders.cells[1][12]).items.length,1);assert.equal(req("catalog").data.products.find(x=>x.id==="p01").stock,33);
+ assert.equal(req("order",payload).data.id,r.data.id);assert.equal(req("recoverOrder",{requestId:payload.requestId,phone:payload.customer.phone}).data.id,r.data.id);assert.equal(orders.getLastRow(),2);assert.equal(req("catalog").data.products.find(x=>x.id==="p01").stock,33);assert.equal(emails.length,0);
+ run("processEmailQueue();processEmailQueue()");assert.equal(emails.length,2);assert.equal(emails[0].to,"buyer@example.com");assert.equal(emails[1].to,"admin@example.com");assert.match(emails[1].htmlBody,/123 Sample Road/);assert.equal(orders.cells[1][19],"Sent");assert.equal(orders.cells[1][20],"Sent");
+ run("setupStore();setupEmailNotifications()");assert.equal(orders.getLastRow(),2);assert.equal(triggers.length,1);
+});
+test("payment pending is saved before Razorpay checkout and emails are queued only after captured verification",()=>{
+ const {run,req,sheets,emails}=environment();run('credentials=()=>({key:"rzp_test_mock",secret:"mocksecret"});var fee=0;razor=(p,m,b)=>{if(p==="orders"){fee=b.amount;return {id:"order_mock",currency:"INR",amount:fee}}if(p==="payments/pay_mock")return {id:"pay_mock",order_id:"order_mock",amount:fee,currency:"INR",status:"captured"};if(p.endsWith("/payments"))return {items:[]};throw Error("unexpected")}');
+ const catalog=req("catalog").data,payload={customer:{name:"Demo Customer",phone:"9876543210",email:"buyer@example.com",address:"123 Sample Road, Jaipur",pincode:"302001"},cart:{p02:1},date:catalog.deliveryDates[0],slot:"morning",requestId:"test-razorpay-123456"};
+ const r=req("createPayment",payload);assert.equal(r.ok,true,r.error);assert.equal(r.data.status,"Payment pending");assert.equal(sheets.get("Orders").cells[1][8],"Payment pending");run("processEmailQueue()");assert.equal(emails.length,0);
+ const verify={id:r.data.id,phone:payload.customer.phone,razorpay_order_id:"order_mock",razorpay_payment_id:"pay_mock",razorpay_signature:"bad"};assert.equal(req("verifyPayment",verify).ok,false);verify.razorpay_signature=crypto.createHmac("sha256","mocksecret").update("order_mock|pay_mock").digest("hex");const paid=req("verifyPayment",verify);assert.equal(paid.ok,true,paid.error);assert.equal(paid.data.status,"Confirmed");assert.equal(sheets.get("Orders").cells[1][10],"pay_mock");run("processEmailQueue()");assert.equal(emails.length,2);
+});
